@@ -69,11 +69,11 @@ function AddUser({ teams }: { teams: PortalTeamOption[] }) {
   const callbacks = useSaveUsers()
   const mutation = useMutation({
     mutationFn: () => createPortalUser(email.trim(), access),
-    onSuccess: user => {
+    onSuccess: ({ user, welcome_email }) => {
       callbacks.saved(user)
       setEmail('')
       setAccess(emptyAccess)
-      setMessage(`${user.email} was added. They can sign in using an email code.`)
+      setMessage(`${user.email} was added. ${welcome_email === 'sent' ? 'A welcome email with sign-in instructions was sent.' : 'The welcome email could not be sent. Please share the portal link with them; they can sign in using an email code.'}`)
     },
     onError: callbacks.failed,
   })
@@ -181,7 +181,17 @@ export default function UsersPage() {
   useEffect(() => { if (deletedMessage) deletedRef.current?.focus() }, [deletedMessage])
   const loading = teams.isPending || users.isPending
   const failed = teams.isError || users.isError
-  const filtered = users.data?.filter(user => !search.trim() || user.email?.toLowerCase().includes(search.trim().toLowerCase())) ?? []
+  const teamNames = new Map(teams.data?.map(team => [team.id, team.name]))
+  const filtered = (users.data?.filter(user => !search.trim() || user.email?.toLowerCase().includes(search.trim().toLowerCase())) ?? [])
+    .sort((a, b) => {
+      const teamA = a.team_id ? teamNames.get(a.team_id) : undefined
+      const teamB = b.team_id ? teamNames.get(b.team_id) : undefined
+      if (teamA === undefined && teamB !== undefined) return 1
+      if (teamA !== undefined && teamB === undefined) return -1
+      return (teamA ?? '').localeCompare(teamB ?? '', 'en', { sensitivity: 'base', numeric: true })
+        || (a.email ?? '').localeCompare(b.email ?? '', 'en', { sensitivity: 'base' })
+        || a.user_id.localeCompare(b.user_id)
+    })
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:px-10">
       <div className="space-y-2">
@@ -206,6 +216,7 @@ export default function UsersPage() {
                 <h2 className="text-2xl font-semibold">Existing users <span className="text-muted-foreground">({users.data!.length})</span></h2>
                 <Button variant="ghost" size="sm" disabled={users.isFetching} onClick={() => users.refetch()}><RefreshCw className={users.isFetching ? 'animate-spin' : ''} /> Refresh users</Button>
               </div>
+              <p className="text-sm text-muted-foreground">Sorted by team A–Z, then email. Users without a team appear last.</p>
               <div className="max-w-sm space-y-2">
                 <label htmlFor="find-user" className="text-sm font-medium">Find a user</label>
                 <Input id="find-user" type="search" placeholder="Search by email" value={search} onChange={event => setSearch(event.target.value)} />

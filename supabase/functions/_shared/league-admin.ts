@@ -1,6 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { json } from './http.ts'
 import { parseLeagueAdminInput } from './league-admin-rules.ts'
+import { sendWelcomeEmail } from './portal-welcome-email.ts'
 
 const ACTIONS = ['league-organizations', 'list-league-users', 'add-league-user', 'save-league-user']
 
@@ -78,7 +79,9 @@ export async function handleLeagueAdmin(admin: SupabaseClient, actorId: string, 
       p_previous_organization: input.action === 'add-league-user' ? null : input.previous_organization_id,
     })
     if (error) throw error
-    return json({ representative: data, account_created: accountCreated }, accountCreated ? 201 : 200)
+    const welcomeEmail = input.action === 'add-league-user'
+      ? await sendWelcomeEmail({ email: input.email, userId, portal: 'league', organizationId: input.organization_id }) : undefined
+    return json({ representative: data, account_created: accountCreated, ...(welcomeEmail ? { welcome_email: welcomeEmail } : {}) }, accountCreated ? 201 : 200)
   } catch (error) {
     const value = error as { code?: string; message?: string }
     if (value.code === '42501') return json({ error: 'not_admin' }, 403)

@@ -1,0 +1,56 @@
+// Synthetic backend only: verifies the instructions and actual CSV download.
+import assert from 'node:assert/strict'
+import { mkdir, readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+
+const base = process.env.PORTAL_TEST_BASE_URL || 'http://127.0.0.1:5188'
+const api = new URL(process.env.VITE_SUPABASE_URL)
+const out = process.env.PORTAL_TEST_SCREENSHOTS || 'screenshots/year-end-index'
+await mkdir(out, { recursive: true })
+const id = n => `11111111-1111-4111-8111-${String(n).padStart(12, '0')}`
+const user = { id: id(1), email: 'streamlined.member@example.test', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() }
+const session = { user, access_token: 'synthetic-team-session', refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600 }
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+try {
+  for (const width of [1440, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: 1000 }, acceptDownloads: true })
+    await context.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), { key: `sb-${api.hostname.split('.')[0]}-auth-token`, session })
+    const page = await context.newPage(), errors = []
+    let track = 'streamlined'
+    page.on('pageerror', error => errors.push(error.message))
+    await page.route(`${api.origin}/**`, async route => {
+      const path = new URL(route.request().url()).pathname
+      const send = body => route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) })
+      if (path.includes('/auth/v1/')) return send(user)
+      if (path.endsWith('/team_portal_users')) return send([{ team_id: id(2), admin: false, compensation_overview: false, image_rights_approvals: true }])
+      if (path.endsWith('/team-summary')) return send({ name: 'Example Club', league: 'USL Super League', logoUrl: null })
+      if (path.endsWith('/approvals_organizations')) return send([{ id: id(3), name: 'Example Club', org_code: 'CLUB', track, league: { name: 'USL Super League' } }])
+      if (path.endsWith('/approvals/dashboard')) return send({ submissions: [] })
+      if (path.endsWith('/approvals/sync-players')) return send({ synced: false })
+      if (path.endsWith('/approvals_material_types') || path.endsWith('/approvals_sponsors') || path.endsWith('/approvals_players') || path.endsWith('/approvals_affiliates')) return send([])
+      throw new Error(`Unexpected backend request: ${path}`)
+    })
+    await page.goto(`${base}/approvals/year-end`)
+    await page.getByRole('button', { name: 'Download blank template', exact: true }).waitFor()
+    await page.getByText('An xlsx or csv file with one row per item. All six columns are required: File name, Media type, Sponsor, Players depicted, Usage channels, Usage dates.', { exact: true }).waitFor()
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download blank template', exact: true }).click()
+    const download = await downloading
+    assert.equal(download.suggestedFilename(), 'year-end-index-template.csv')
+    const destination = `${out}/year-end-index-${width}.csv`
+    await download.saveAs(destination)
+    assert.equal(await readFile(destination, 'utf8'), 'File name,Media type,Sponsor,Players depicted,Usage channels,Usage dates\r\n')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: `${out}/year-end-index-${width}.png`, fullPage: true, animations: 'disabled' })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, 'Year-end form overflows horizontally')
+    await page.getByRole('button', { name: 'Submit year-end batch', exact: true }).click()
+    await page.getByText('Upload the index spreadsheet.', { exact: true }).waitFor()
+    track = 'standard'
+    await page.reload()
+    await page.waitForURL(`${base}/approvals/new`)
+    assert.equal(await page.getByRole('link', { name: 'Year-end batch', exact: true }).count(), 0)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+  console.log('Year-end browser checks passed at 1440px/390px: six required columns, exact downloaded CSV, missing-upload validation, Streamlined-only access and no overflow. Synthetic data only.')
+} finally { await browser.close() }

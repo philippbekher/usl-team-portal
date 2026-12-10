@@ -39,8 +39,8 @@ function AddRepresentative({ organizations }: { organizations: LeagueOrganizatio
   const callbacks = useLeagueSave()
   const mutation = useMutation({
     mutationFn: () => addLeagueUser(email, league, name.trim() || null),
-    onSuccess: async () => {
-      await callbacks.saved(); setMessage(`League access saved for ${email.trim().toLowerCase()}. No invitation was sent.`)
+    onSuccess: async ({ welcome_email }) => {
+      await callbacks.saved(); setMessage(`League access saved for ${email.trim().toLowerCase()}. ${welcome_email === 'sent' ? 'A welcome email with sign-in instructions was sent.' : 'The welcome email could not be sent. Please share the league portal link with them; they can sign in using an email code.'}`)
       setEmail(''); setName('')
     },
     onError: callbacks.failed,
@@ -49,7 +49,7 @@ function AddRepresentative({ organizations }: { organizations: LeagueOrganizatio
   return <Card className="space-y-6 p-5 sm:p-6">
     <div className="flex items-start gap-3"><div className="rounded-xl bg-secondary p-2.5"><UserPlus className="h-5 w-5 text-primary" /></div><div>
       <h2 className="text-2xl font-semibold">Add representative</h2>
-      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Existing accounts keep their current portal permissions. New accounts use email-code sign-in. No invitation is sent.</p>
+      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">A welcome email with the league portal link and sign-in instructions is sent after access is saved.</p>
     </div></div>
     <form aria-label="Add representative" onSubmit={submit}>
       <fieldset disabled={mutation.isPending || !organizations.length} className="grid min-w-0 gap-5 sm:grid-cols-2 xl:grid-cols-[1.1fr_1fr_1.3fr_auto] xl:items-end">

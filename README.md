@@ -129,8 +129,15 @@ set in Supabase; the portal does not let users promote themselves or anyone else
 Administrators have a **Team portal users** tab. They can add an account by selecting a team,
 entering its email, and setting the two feature checkboxes. They can also change
 an existing user's team and feature access, or clear their team assignment.
-Several users can be assigned to the same team. New accounts use the existing
-email-code sign-in; adding an account does not send an invitation automatically.
+Several users can be assigned to the same team.
+
+The existing-user list is sorted by team name A–Z, with users without a team
+last. Users on the same team are sorted by email. Search retains this order,
+and saving a changed team assignment moves the user into the appropriate place.
+
+New accounts use the existing email-code sign-in. After access is saved, a
+welcome email tells the user they can start using the app, links to the team portal, and explains how to request
+their sign-in code. It contains no password or expiring authentication link.
 Duplicate emails must be edited through the existing user's entry.
 
 Administrators can select any team in **Compensation overview** to preview its
@@ -153,8 +160,8 @@ Validation: `node --test scripts/portal-admin.test.ts scripts/portal-access.test
 `supabase/checks/team_portal_admin.sql`, `scripts/portal-access-*.mjs`,
 `scripts/portal-admin-browser.mjs`, `scripts/portal-admin-live.mjs` and
 `scripts/portal-memberships-live.mjs`. Browser checks use synthetic data at 1440px
-and 390px; live checks use temporary accounts and clean them up without sending
-emails or creating submissions.
+and 390px; live checks use temporary accounts and clean them up. Disable welcome
+emails as described below before bulk live checks; these create no submissions.
 
 ## League user administration
 
@@ -165,7 +172,9 @@ or league and filter by active status.
 
 - **Add representative:** select a league organization and enter an email. The
   server normalizes the email and reuses the existing Auth account, or creates a
-  confirmed account with the existing email-code login. No invitation is sent.
+  confirmed account with the existing email-code login. After membership saving
+  succeeds, a welcome email links to the league portal and explains sign-in.
+  Existing accounts added as representatives receive this notification too.
 - **Save details:** edit the membership display name or change its league. A
   league change deactivates the source and grants the destination in one database
   transaction. Existing requests, sponsors and files remain with their original
@@ -211,9 +220,61 @@ The browser checks use synthetic API responses at 1440px and 390px. The opt-in
 live checks create isolated accounts and organizations and remove only their
 generated fixture IDs. They verify Auth reuse, disabled new team profiles,
 non-admin/RLS denial, league API revocation, atomic transfer, historical ownership,
-private auditing and concurrent grants without sending email. The SQL checks in
+private auditing and concurrent grants. Disable welcome emails before these
+bulk live checks as described below. The SQL checks in
 `scripts/league-admin-transaction.sql` also simulate audit failure and must run
 after the migration inside a transaction that ends with `ROLLBACK`.
+
+## Welcome email delivery
+
+Both add-user actions return `welcome_email: 'sent' | 'failed'`. The admin sees
+whether the provider accepted the email. Delivery failures keep the saved
+account and permissions intact and tell the admin to share the portal link.
+Updates to existing users or representative details do not send welcome emails.
+Failed account creation or access saving never sends one.
+
+Set these **Supabase Edge Function secrets**, rather than browser variables:
+
+| Secret | Purpose |
+| --- | --- |
+| `RESEND_API_KEY` | Existing server-side Resend sending key |
+| `PORTAL_WELCOME_EMAIL_FROM` | Optional verified sender; falls back to `APPROVALS_EMAIL_FROM`, then `AUTH_SENDER_EMAIL` |
+| `APPROVALS_PORTAL_URL` | Team portal base URL; defaults to `https://team.uslplayers.org` |
+| `LEAGUE_APPROVALS_PORTAL_URL` | League portal base URL; defaults to the current DigitalOcean league app |
+| `PORTAL_WELCOME_EMAIL_DISABLED=true` | Suppress welcome emails during bulk live tests |
+| `PORTAL_WELCOME_EMAIL_REDIRECT_TO` | Replace the welcome recipient with a test inbox during delivery testing |
+
+The welcome settings are independent of approvals-mail test switches and Auth
+SMTP. Unset the disabled/redirect settings for normal delivery. The sender
+retries temporary provider/network failures and uses a stable Resend idempotency
+key per account/portal (and league organization), preventing duplicate deliveries
+from retries within Resend's 24-hour idempotency window. `sent` means provider
+acceptance, not confirmed inbox delivery. There is no automatic background retry
+after all three sending attempts fail.
+
+Deploy `team-portal-admin` after the checks below. Existing hosted functions are
+unchanged until deployment. No database migration or Auth template change is
+needed.
+
+```bash
+node --test scripts/portal-welcome-email.test.ts scripts/portal-user-save.test.ts scripts/league-admin-email.test.ts
+npm run build
+npm run lint
+node --env-file=.env.local scripts/portal-admin-browser.mjs
+node --env-file=.env.local scripts/league-admin-browser.mjs
+supabase functions deploy team-portal-admin --project-ref hhjwscudrubwoaddzbmr --use-api
+```
+
+Browser checks intercept all backend calls. Before running the older bulk live
+administration checks, set `PORTAL_WELCOME_EMAIL_DISABLED=true` on the hosted
+function or redirect welcome mail to your approved test inbox. Restore the
+normal welcome settings afterwards.
+
+For an isolated check of deployed welcome delivery, run
+`RUN_LIVE_WELCOME_TESTS=true node --env-file=.env.local scripts/portal-welcome-live.mjs`.
+It uses Resend's delivery simulator addresses, verifies both add-user actions
+and passwordless sign-in, and removes only its generated accounts/memberships
+and team. It does not send mail to real users or create submissions.
 
 ## Development
 

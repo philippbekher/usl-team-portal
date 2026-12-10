@@ -8,7 +8,7 @@ const refs = { players: ['11111111-1111-4111-8111-111111111111'], sponsors: ['22
 test('resubmission copies editable usage, template and reference answers and links the chosen version', () => {
   const input = revisionInput(row, refs)
   assert.equal(input.revisionOf, row.submission_code)
-  assert.deepEqual(input.playerIds, refs.players)
+  assert.deepEqual(input.playerIds, [], 'Template revisions must not carry hidden player selections')
   assert.deepEqual(input.sponsorIds, refs.sponsors)
   assert.deepEqual(input.affiliateIds, refs.affiliates)
   assert.equal(input.isTemplate, true)
@@ -33,12 +33,14 @@ test('video and product details preserve their editable display formats', () => 
   assert.equal(input.videoLength, '2:05')
   assert.equal(input.playerTimestamps, '0:15, 1:35')
   assert.equal(input.isTemplate, false)
+  assert.deepEqual(input.playerIds, refs.players, 'Ordinary revisions retain their player selections')
   assert.equal(input.estimatedQuantity, '250')
   assert.equal(input.distributionDate, '2026-12-10')
   assert.equal(input.productType, 'Poster')
 })
-test('unavailable material and players require new choices; templates still require a player', () => {
+test('unavailable material requires a new choice; template revisions allow unknown players', () => {
   const input = revisionInput(row, { ...refs, materialActive: false, players: [] })
   assert.equal(input.materialTypeCode, '')
-  assert.equal(validateSubmission(input).playerIds, 'Add at least one player.')
+  assert.equal(validateSubmission(input).playerIds, undefined)
+  assert.equal(validateSubmission({ ...input, isTemplate: false }).playerIds, 'Add at least one player.')
 })
