@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { BUCKET, isUnsupportedFile, MAX_FILE_BYTES, safeFileName, type StagedFile } from '@/approvals/lib/rules'
+import { BUCKET, isIndexFile, isUnsupportedFile, MAX_FILE_BYTES, safeFileName, type StagedFile } from '@/approvals/lib/rules'
 import { supabase } from '@/lib/supabase'
 
 // Files upload to a staging folder as soon as they're picked, so the submit itself
@@ -33,7 +33,7 @@ export type UploadItem = {
   unsupported: boolean
 }
 
-export function useStagedUploads(orgCode: string | undefined) {
+export function useStagedUploads(orgCode: string | undefined, fileType: 'material' | 'index' = 'material') {
   const [items, setItems] = useState<UploadItem[]>([])
   const files = useRef(new Map<string, File>())
   const running = useRef(new Map<string, { abort: (terminate: boolean) => Promise<void> }>())
@@ -97,7 +97,7 @@ export function useStagedUploads(orgCode: string | undefined) {
           status: tooLarge ? 'too_large' : 'uploading',
           progress: 0,
           path: `${orgCode}/${year}/_staging/${id}/${safeFileName(file.name)}`,
-          unsupported: isUnsupportedFile(file.name),
+          unsupported: fileType === 'index' ? !isIndexFile(file.name) : isUnsupportedFile(file.name),
         } satisfies UploadItem
       })
       setItems((current) => [...current, ...next])
@@ -105,7 +105,7 @@ export function useStagedUploads(orgCode: string | undefined) {
         if (item.status === 'uploading') void start(item.id, files.current.get(item.id)!, item.path)
       }
     },
-    [orgCode, start],
+    [orgCode, start, fileType],
   )
 
   const retry = useCallback(

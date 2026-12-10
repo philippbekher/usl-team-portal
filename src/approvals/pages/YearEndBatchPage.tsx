@@ -34,7 +34,7 @@ function downloadTemplate() {
 export default function YearEndBatchPage() {
   const queryClient = useQueryClient()
   const org = useOrg()
-  const uploads = useStagedUploads(org.org_code)
+  const uploads = useStagedUploads(org.org_code, 'index')
   const [folderUrl, setFolderUrl] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
   const [attempted, setAttempted] = useState(false)
