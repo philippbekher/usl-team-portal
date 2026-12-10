@@ -24,6 +24,7 @@ import {
   submissionEmail,
   type SubmissionSummary,
 } from '../_shared/approvals/email.ts'
+import { indexSizeError, inspectTeamIndex } from '../_shared/approvals/team-batch-index.ts'
 import { notifyStaff, sendOnce } from '../_shared/approvals/delivery.ts'
 import {
   BUCKET,
@@ -252,6 +253,17 @@ async function handleBatch(req: Request, admin: SupabaseClient, caller: Caller) 
     const inspected = await inspectStagedFile(admin, input.indexFile!, org.org_code)
     if (!inspected || !isIndexFile(inspected.fileName)) {
       return json({ error: 'validation', fields: { indexFile: "The upload didn't finish. Upload it again." } }, 422)
+    }
+    const sizeError = indexSizeError(inspected.sizeBytes)
+    if (sizeError) return json({ error: 'validation', fields: { indexFile: sizeError } }, 422)
+    const { data: index, error: readError } = await admin.storage.from(BUCKET).download(inspected.storagePath)
+    if (readError || !index) {
+      return json({ error: 'validation', fields: { indexFile: 'The index could not be read. Upload it again.' } }, 422)
+    }
+    const problems = await inspectTeamIndex(index, admin, org)
+    if (problems.length) {
+      return json({ error: 'validation', fields: { indexFile: 'Correct the spreadsheet and upload it again.' },
+        indexIssues: problems.slice(0, 50), indexIssueCount: problems.length }, 422)
     }
   }
 

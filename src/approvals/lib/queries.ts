@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 
+import type { BatchIndexError } from '../../../supabase/functions/_shared/batch-index.ts'
 import { db } from '@/approvals/lib/db'
 import type { BatchFieldErrors, FieldErrors, SubmissionInput, BatchInput, Track } from '@/approvals/lib/rules'
 import { useAuth } from '@/lib/auth'
@@ -28,7 +29,7 @@ export function useOrganization() {
     queryFn: async () => {
       const { data, error } = await db
         .from('approvals_organizations')
-        .select('id, name, org_code, track, league:approvals_leagues(name)')
+        .select('id, name, org_code, team_airtable_rec_id, track, league:approvals_leagues(name)')
         .maybeSingle()
       if (error) throw error
       return data
@@ -100,10 +101,15 @@ export class ApprovalsError extends Error {
   readonly code: string
   readonly fields: FieldErrors & BatchFieldErrors
 
-  constructor(code: string, fields: FieldErrors & BatchFieldErrors = {}) {
+  readonly indexIssues: BatchIndexError[]
+  readonly indexIssueCount: number
+
+  constructor(code: string, fields: FieldErrors & BatchFieldErrors = {}, indexIssues: BatchIndexError[] = [], indexIssueCount = 0) {
     super(code)
     this.code = code
     this.fields = fields
+    this.indexIssues = indexIssues
+    this.indexIssueCount = indexIssueCount
   }
 }
 
@@ -112,7 +118,7 @@ async function callApprovals<T>(route: string, body: unknown): Promise<T> {
   if (error) {
     if (error instanceof FunctionsHttpError) {
       const payload = await error.context.json().catch(() => null)
-      throw new ApprovalsError(payload?.error ?? 'unknown', payload?.fields)
+      throw new ApprovalsError(payload?.error ?? 'unknown', payload?.fields, payload?.indexIssues, payload?.indexIssueCount)
     }
     throw new ApprovalsError('network')
   }

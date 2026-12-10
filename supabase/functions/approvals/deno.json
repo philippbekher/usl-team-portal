@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2",
+    "@zip.js/zip.js": "npm:@zip.js/zip.js@2.25.1",
+    "saxes": "npm:saxes@6.0.0"
+  }
+}

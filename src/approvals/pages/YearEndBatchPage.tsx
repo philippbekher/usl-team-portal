@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, Link2, Loader2 } from 'lucide-react'
@@ -17,6 +17,8 @@ import {
   YEAR_END_INDEX_COLUMNS,
   type BatchFieldErrors,
 } from '@/approvals/lib/rules'
+import type { BatchIndexError } from '../../../supabase/functions/_shared/batch-index.ts'
+import { db } from '@/approvals/lib/db'
 import { useStagedUploads } from '@/approvals/lib/useStagedUploads'
 
 function downloadTemplate() {
@@ -38,6 +40,11 @@ export default function YearEndBatchPage() {
   const [attempted, setAttempted] = useState(false)
   const [serverErrors, setServerErrors] = useState<BatchFieldErrors>({})
   const [typeError, setTypeError] = useState<string | null>(null)
+  const [indexIssues, setIndexIssues] = useState<BatchIndexError[]>([])
+  const [issueCount, setIssueCount] = useState(0)
+  const [checking, setChecking] = useState(false)
+  const selection = useRef(0)
+  useEffect(() => () => { selection.current++ }, [])
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<BatchResult | null>(null)
@@ -50,6 +57,37 @@ export default function YearEndBatchPage() {
   const clientErrors = validateBatch({ folderUrl, indexFile })
   const folderError = serverErrors.folderUrl ?? (attempted || folderUrl ? clientErrors.folderUrl : undefined)
   const indexError = typeError ?? serverErrors.indexFile ?? (attempted && !item ? clientErrors.indexFile : undefined)
+
+  const chooseIndex = async ([file]: File[]) => {
+    if (!file) return
+    const selected = ++selection.current
+    setTypeError(null)
+    setIndexIssues([])
+    setIssueCount(0)
+    setServerErrors((current) => ({ ...current, indexFile: undefined }))
+    if (!isIndexFile(file.name)) {
+      setChecking(false)
+      setTypeError('The index must be an xlsx or csv file.')
+      return
+    }
+    setChecking(true)
+    try {
+      const { inspectTeamIndex } = await import('../../../supabase/functions/_shared/approvals/team-batch-index.ts')
+      const errors = await inspectTeamIndex(file, db, org)
+      if (selection.current !== selected) return
+      if (errors.length) {
+        setTypeError('Correct the spreadsheet and choose it again.')
+        setIndexIssues(errors.slice(0, 50))
+        setIssueCount(errors.length)
+      } else {
+        uploads.add([file])
+      }
+    } catch {
+      if (selection.current === selected) setTypeError('The index or club roster could not be read. Choose the file again to retry.')
+    } finally {
+      if (selection.current === selected) setChecking(false)
+    }
+  }
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -66,6 +104,8 @@ export default function YearEndBatchPage() {
     } catch (error) {
       if (error instanceof ApprovalsError && error.code === 'validation') {
         setServerErrors(error.fields)
+        setIndexIssues(error.indexIssues)
+        setIssueCount(error.indexIssueCount)
       } else {
         setFormError("We couldn't reach the server, so your batch may not have gone through. Please try again.")
       }
@@ -102,6 +142,10 @@ export default function YearEndBatchPage() {
             setFolderUrl('')
             setAttempted(false)
             setIdempotencyKey(crypto.randomUUID())
+            setIndexIssues([])
+            setIssueCount(0)
+            setServerErrors({})
+            setTypeError(null)
             uploads.reset()
           }}
         >
@@ -152,37 +196,48 @@ export default function YearEndBatchPage() {
           label="Index spreadsheet"
           htmlFor="indexFile"
           required
-          help={`An xlsx or csv file with one row per item. All six columns are required: ${YEAR_END_INDEX_COLUMNS.join(', ')}.`}
+          help={<>
+            Upload a UTF-8 CSV or XLSX with 1–500 items, up to 2 MiB. Include all six columns — {YEAR_END_INDEX_COLUMNS.join(', ')}.
+            Separate multiple names or channels with |. Enter usage dates as YYYY-MM-DD or YYYY-MM-DD to YYYY-MM-DD.
+          </>}
           error={indexError}
         >
           {item ? (
             <ul>
               <UploadRow
                 item={item}
-                onRemove={() => uploads.remove(item)}
+                onRemove={() => {
+                  uploads.remove(item)
+                  setServerErrors((current) => ({ ...current, indexFile: undefined }))
+                  setIndexIssues([])
+                  setIssueCount(0)
+                }}
                 onRetry={() => uploads.retry(item)}
               />
             </ul>
+          ) : checking ? (
+            <p role="status" className="text-sm text-muted-foreground">Checking spreadsheet and club roster…</p>
           ) : (
             <DropZone
               id="indexFile"
               multiple={false}
               accept=".xlsx,.csv"
               invalid={!!indexError}
-              onFiles={(files) => {
-                const [file] = files
-                if (!file) return
-                if (!isIndexFile(file.name)) {
-                  setTypeError('The index must be an xlsx or csv file.')
-                  return
-                }
-                setTypeError(null)
-                setServerErrors((current) => ({ ...current, indexFile: undefined }))
-                uploads.add([file])
-              }}
+              onFiles={chooseIndex}
             />
           )}
         </Field>
+        {indexIssues.length > 0 && (
+          <div role="alert" className="space-y-2 break-words text-sm text-destructive">
+            {issueCount > indexIssues.length && <p>Showing the first {indexIssues.length} of {issueCount} issues.</p>}
+            <ul className="list-disc space-y-1 pl-5">
+              {indexIssues.map((issue, i) => <li key={i}>
+                {[issue.row !== null ? `Row ${issue.row}` : null, issue.column].filter(Boolean).join(', ')}
+                {(issue.row !== null || issue.column) ? ': ' : ''}{issue.message}
+              </li>)}
+            </ul>
+          </div>
+        )}
         <Button type="button" variant="outline" size="sm" onClick={downloadTemplate}>
           <Download />
           Download blank template
@@ -197,7 +252,7 @@ export default function YearEndBatchPage() {
       )}
 
       <div className="flex justify-end pb-6">
-        <Button type="submit" variant="hero" size="lg" disabled={submitting || uploads.uploading}>
+        <Button type="submit" variant="hero" size="lg" disabled={submitting || checking || uploads.uploading}>
           {submitting ? <Loader2 className="animate-spin" /> : null}
           {submitting ? 'Submitting…' : uploads.uploading ? 'Waiting for upload…' : 'Submit year-end batch'}
           {!submitting && !uploads.uploading && <ArrowRight />}

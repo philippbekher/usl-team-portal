@@ -24,7 +24,7 @@ try {
       if (path.includes('/auth/v1/')) return send(user)
       if (path.endsWith('/team_portal_users')) return send([{ team_id: id(2), admin: false, compensation_overview: false, image_rights_approvals: true }])
       if (path.endsWith('/team-summary')) return send({ name: 'Example Club', league: 'USL Super League', logoUrl: null })
-      if (path.endsWith('/approvals_organizations')) return send([{ id: id(3), name: 'Example Club', org_code: 'CLUB', track, league: { name: 'USL Super League' } }])
+      if (path.endsWith('/approvals_organizations')) return send([{ id: id(3), name: 'Example Club', org_code: 'CLUB', team_airtable_rec_id: 'team-one', track, league: { name: 'USL Super League' } }])
       if (path.endsWith('/approvals/dashboard')) return send({ submissions: [] })
       if (path.endsWith('/approvals/sync-players')) return send({ synced: false })
       if (path.endsWith('/approvals_material_types') || path.endsWith('/approvals_sponsors') || path.endsWith('/approvals_players') || path.endsWith('/approvals_affiliates')) return send([])
@@ -32,7 +32,7 @@ try {
     })
     await page.goto(`${base}/approvals/year-end`)
     await page.getByRole('button', { name: 'Download blank template', exact: true }).waitFor()
-    await page.getByText('An xlsx or csv file with one row per item. All six columns are required: File name, Media type, Sponsor, Players depicted, Usage channels, Usage dates.', { exact: true }).waitFor()
+    await page.getByText(/1–500 items, up to 2 MiB/).waitFor()
     const downloading = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download blank template', exact: true }).click()
     const download = await downloading
@@ -45,6 +45,16 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, 'Year-end form overflows horizontally')
     await page.getByRole('button', { name: 'Submit year-end batch', exact: true }).click()
     await page.getByText('Upload the index spreadsheet.', { exact: true }).waitFor()
+    const index = page.locator('#indexFile')
+    await index.setInputFiles({ name: 'large.csv', mimeType: 'text/csv', buffer: Buffer.alloc(2 * 1024 * 1024 + 1) })
+    await page.getByText('The index exceeds the 2 MiB limit.', { exact: true }).waitFor()
+    const headers = 'File name,Media type,Sponsor,Players depicted,Usage channels,Usage dates'
+    await index.setInputFiles({ name: 'invalid.csv', mimeType: 'text/csv', buffer: Buffer.from(headers+'\nposter.png,Graphic,,Unknown Player,Social media,2026-03-01') })
+    await page.getByText('Row 2, Sponsor: This field is required.', { exact: true }).waitFor()
+    await page.getByText('Row 2, Players depicted: No matching roster player for Unknown Player.', { exact: true }).waitFor()
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, 'Validation issues overflow horizontally')
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await page.screenshot({ path: `${out}/year-end-issues-${width}.png`, fullPage: true, animations: 'disabled' })
     track = 'standard'
     await page.reload()
     await page.waitForURL(`${base}/approvals/new`)
@@ -52,5 +62,5 @@ try {
     assert.deepEqual(errors, [])
     await context.close()
   }
-  console.log('Year-end browser checks passed at 1440px/390px: six required columns, exact downloaded CSV, missing-upload validation, Streamlined-only access and no overflow. Synthetic data only.')
+  console.log('Year-end browser checks passed at 1440px/390px: six required columns, exact downloaded CSV, pre-upload size and scoped row validation, Streamlined-only access and no overflow. Synthetic data only.')
 } finally { await browser.close() }
