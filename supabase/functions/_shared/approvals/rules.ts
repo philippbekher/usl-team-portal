@@ -23,7 +23,7 @@ export const APPROVALS_TIME_ZONE = 'America/New_York'
 const SUPPORTED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'pdf', 'mp4']
 const INDEX_EXTENSIONS = ['xlsx', 'csv']
 
-export const YEAR_END_INDEX_COLUMNS = ['File name', 'Sponsor', 'Players', 'Dates']
+export const YEAR_END_INDEX_COLUMNS = ['File name', 'Media type', 'Sponsor', 'Players depicted', 'Usage channels', 'Usage dates']
 
 const MAX_TEXT = 2000
 const MAX_NAME = 200
@@ -267,7 +267,7 @@ export function normalizeSubmission(raw: unknown): SubmissionInput {
     materialTypeCode: text(r.materialTypeCode, MAX_NAME),
     sponsorIds: strings(r.sponsorIds),
     newSponsorNames: strings(r.newSponsorNames),
-    playerIds: strings(r.playerIds),
+    playerIds: mediaType === 'graphic' && r.isTemplate === true ? [] : strings(r.playerIds),
     revisionOf: text(r.revisionOf, 40),
     stagedFiles: Array.isArray(r.stagedFiles)
       ? r.stagedFiles
@@ -339,8 +339,10 @@ export function validateSubmission(input: SubmissionInput): FieldErrors {
   else if (isTemplateSubmission(input) && sponsorCount > 1) errors.sponsors = 'A template is limited to one sponsor.'
   if (input.sponsorIds.some((id) => !isUuid(id))) errors.sponsors = 'Pick sponsors from the list.'
 
-  if (input.playerIds.length === 0) errors.playerIds = 'Add at least one player.'
-  else if (input.playerIds.some((id) => !isUuid(id))) errors.playerIds = 'Pick players from the list.'
+  if (!isTemplateSubmission(input)) {
+    if (input.playerIds.length === 0) errors.playerIds = 'Add at least one player.'
+    else if (input.playerIds.some((id) => !isUuid(id))) errors.playerIds = 'Pick players from the list.'
+  }
 
   if (input.revisionOf && !REVISION_ID.test(normalizeRevisionId(input.revisionOf))) {
     errors.revisionOf = 'Enter an ID in the form LOU-2026-033.'
@@ -385,7 +387,7 @@ export function toStoredFields(input: SubmissionInput) {
     materialTypeCode: input.materialTypeCode,
     sponsorIds: input.sponsorIds,
     newSponsorNames: input.newSponsorNames,
-    playerIds: input.playerIds,
+    playerIds: isTemplateSubmission(input) ? [] : input.playerIds,
     revisionOf: input.revisionOf ? normalizeRevisionId(input.revisionOf) : null,
     links: input.links,
   }

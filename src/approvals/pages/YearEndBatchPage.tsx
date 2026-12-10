@@ -152,7 +152,7 @@ export default function YearEndBatchPage() {
           label="Index spreadsheet"
           htmlFor="indexFile"
           required
-          help={`An xlsx or csv file, one row per item: ${YEAR_END_INDEX_COLUMNS.join(', ').toLowerCase()}.`}
+          help={`An xlsx or csv file with one row per item. All six columns are required: ${YEAR_END_INDEX_COLUMNS.join(', ')}.`}
           error={indexError}
         >
           {item ? (

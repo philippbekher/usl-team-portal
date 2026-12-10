@@ -82,7 +82,10 @@ function SubmissionForm({ onSubmitted, start, onStartOver }: { onSubmitted: (res
   const roster = useRoster(org.id)
   const uploads = useStagedUploads(org.org_code)
 
-  const [input, setInput] = useState<SubmissionInput>(() => structuredClone(start.input))
+  const [input, setInput] = useState<SubmissionInput>(() => ({
+    ...structuredClone(start.input),
+    ...(isTemplateSubmission(start.input) ? { playerIds: [] } : {}),
+  }))
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [touched, setTouched] = useState<Set<FieldKey>>(new Set())
   const [attempted, setAttempted] = useState(false)
@@ -99,16 +102,18 @@ function SubmissionForm({ onSubmitted, start, onStartOver }: { onSubmitted: (res
       ...current,
       [key]: value,
       ...(key === 'mediaType' ? { isTemplate: value === 'graphic' ? null : false } : {}),
+      ...(key === 'isTemplate' && value === true ? { playerIds: [] } : {}),
     }))
     touch(key)
     setServerErrors((current) => {
-      if (!current[key] && key !== 'mediaType') return current
+      if (!current[key] && key !== 'mediaType' && key !== 'isTemplate') return current
       const next = { ...current }
       delete next[key]
-      if (key === 'mediaType') {
+      if (key === 'mediaType' || key === 'isTemplate') {
         delete next.isTemplate
         delete next.sponsors
         delete next.alreadyUsed
+        delete next.playerIds
       }
       return next
     })
@@ -126,10 +131,11 @@ function SubmissionForm({ onSubmitted, start, onStartOver }: { onSubmitted: (res
 
   const candidate = useMemo(() => {
     const available = new Set((roster.data ?? []).map(player => player.id))
-    const playerIds = start.revision && roster.isSuccess ? input.playerIds.filter(id => available.has(id)) : input.playerIds
+    const playerIds = isTemplateSubmission(input) ? []
+      : start.revision && roster.isSuccess ? input.playerIds.filter(id => available.has(id)) : input.playerIds
     return { ...input, playerIds, stagedFiles: uploads.staged }
   }, [input, uploads.staged, start.revision, roster.data, roster.isSuccess])
-  const rosterChanged = candidate.playerIds.length !== input.playerIds.length
+  const rosterChanged = !isTemplateSubmission(input) && candidate.playerIds.length !== input.playerIds.length
   const clientErrors = useMemo(() => validateSubmission(candidate), [candidate])
 
   const errorFor = (key: FieldKey): string | undefined => {
@@ -464,7 +470,7 @@ function SubmissionForm({ onSubmitted, start, onStartOver }: { onSubmitted: (res
         </Field>
       </FormSection>
 
-      <FormSection number={4} title="Sponsors and players">
+      <FormSection number={4} title={isTemplate ? 'Sponsor' : 'Sponsors and players'}>
         <Field
           label={isTemplate ? 'Sponsor' : 'Sponsor(s)'}
           htmlFor="sponsors"
@@ -495,7 +501,7 @@ function SubmissionForm({ onSubmitted, start, onStartOver }: { onSubmitted: (res
           />
         </Field>
 
-        <Field
+        {!isTemplate && <Field
           label="Players depicted"
           htmlFor="players"
           required
@@ -530,7 +536,7 @@ function SubmissionForm({ onSubmitted, start, onStartOver }: { onSubmitted: (res
             loading={roster.isPending}
             invalid={!!errorFor('playerIds')}
           />
-        </Field>
+        </Field>}
 
       </FormSection>
 

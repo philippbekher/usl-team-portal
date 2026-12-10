@@ -28,10 +28,10 @@ try {
       const flags = { team_id: assigned ? a : null, admin: true, compensation_overview: false, image_rights_approvals: false }
       const records = [
         { ...flags, user_id: id, email: user.email, updated_at: '2026-11-28T00:00:00Z' },
-        { user_id: '55555555-5555-4555-8555-555555555555', email: 'long.club.administrator@the-example-football-club.test', team_id: a, compensation_overview: true, image_rights_approvals: true, admin: false, updated_at: '2026-11-28T00:00:00Z' },
+        { user_id: '55555555-5555-4555-8555-555555555555', email: 'long.club.administrator@the-example-football-club.test', team_id: b, compensation_overview: true, image_rights_approvals: true, admin: false, updated_at: '2026-11-28T00:00:00Z' },
       ]
       const calls = [], errors = []
-      let failUpdate = false, failDelete = false, deleteRequests = 0
+      let failUpdate = false, failDelete = false, deleteRequests = 0, welcomeEmail = 'sent'
       page.on('pageerror', error => errors.push(error.message))
       await page.route(`${api.origin}/**`, async route => {
         const request = route.request(), url = new URL(request.url()), path = url.pathname
@@ -61,7 +61,7 @@ try {
             const row = { ...input, user_id: '66666666-6666-4666-8666-666666666666', admin: false, updated_at: new Date().toISOString() }
             delete row.action
             records.push(row)
-            return send({ user: row }, 201)
+            return send({ user: row, welcome_email: welcomeEmail }, 201)
           }
           if (failUpdate) { failUpdate = false; return send({ error: 'server_error' }, 500) }
           const target = records.find(row => row.user_id === input.user_id)
@@ -84,13 +84,21 @@ try {
       })
       await page.goto(`${base}/users`)
       await page.getByRole('heading', { name: 'Team portal users', exact: true }).waitFor()
+      await page.getByRole('article').first().waitFor()
+      const existingEmail = records[1].email
+      const assertUserOrder = async emails => assert.deepEqual(await page.getByRole('article').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label'))), emails.map(email => `Access for ${email}`))
+      await assertUserOrder(assigned ? [user.email, existingEmail] : [existingEmail, user.email])
+      await page.screenshot({ path: `${artifacts}/users-team-sorted-${label}-${width}.png`, fullPage: true, animations: 'disabled' })
       const form = page.getByRole('form', { name: 'Add user', exact: true })
       await form.getByLabel('Email', { exact: true }).fill('new.person@example.test')
       await form.getByLabel('Team', { exact: true }).selectOption(b)
       await form.getByLabel('Compensation overview', { exact: true }).check()
       await form.getByRole('button', { name: 'Add user', exact: true }).click()
       await page.getByRole('status').filter({ hasText: 'new.person@example.test was added' }).waitFor()
+      await form.getByRole('status').filter({ hasText: 'A welcome email with sign-in instructions was sent.' }).waitFor()
+      await page.screenshot({ path: `${artifacts}/users-welcome-${label}-${width}.png`, fullPage: true })
       assert.equal(records.length, 3)
+      await assertUserOrder(assigned ? [user.email, existingEmail, 'new.person@example.test'] : [existingEmail, 'new.person@example.test', user.email])
       const row = page.getByRole('article', { name: 'Access for new.person@example.test', exact: true })
       await row.getByLabel('Team', { exact: true }).selectOption(a)
       await row.getByLabel('Compensation overview', { exact: true }).uncheck()
@@ -103,6 +111,7 @@ try {
       assert.equal(records[2].team_id, a)
       assert.equal(records[2].compensation_overview, false)
       assert.equal(records[2].image_rights_approvals, true)
+      await assertUserOrder(assigned ? [user.email, 'new.person@example.test', existingEmail] : ['new.person@example.test', existingEmail, user.email])
       assert.equal(await page.getByRole('checkbox').count(), 8, 'Only two feature switches should be shown per user/form')
       await page.getByLabel('Find a user', { exact: true }).fill('new.person')
       assert.equal(await page.getByRole('article').count(), 1)
@@ -132,6 +141,13 @@ try {
       await row.waitFor({ state: 'detached' })
       assert.equal(records.length, 2)
       assert.equal(deleteRequests, 2)
+      welcomeEmail = 'failed'
+      await form.getByLabel('Email', { exact: true }).fill('new.person@example.test')
+      await form.getByLabel('Team', { exact: true }).selectOption(b)
+      await form.getByRole('button', { name: 'Add user', exact: true }).click()
+      await form.getByRole('status').filter({ hasText: 'The welcome email could not be sent.' }).waitFor()
+      assert.equal(records.length, 3, 'Email failure must still show the saved account')
+      await page.screenshot({ path: `${artifacts}/users-email-failed-${label}-${width}.png`, fullPage: true })
       await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0) })
       await page.screenshot({ path: `${artifacts}/users-deleted-${label}-${width}.png`, fullPage: true })
 

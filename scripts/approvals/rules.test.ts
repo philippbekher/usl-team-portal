@@ -114,6 +114,32 @@ test('a template allows exactly one sponsor, counting new ones', () => {
   assert.deepEqual(validateSubmission(valid({ isTemplate: true })), {})
 })
 
+test('graphic templates can be approved before any players are known', () => {
+  assert.deepEqual(validateSubmission(valid({ isTemplate: true, playerIds: [] })), {})
+  assert.deepEqual(validateSubmission(valid({ isTemplate: true, playerIds: [], revisionOf: 'CLUB-2026-001' })), {})
+  assert.equal(validateSubmission(valid({ isTemplate: true, playerIds: ['invalid'] })).playerIds, undefined)
+  assert.ok(validateSubmission(valid({ isTemplate: true, playerIds: [], sponsorIds: [] })).sponsors)
+  assert.ok(validateSubmission(valid({ isTemplate: true, playerIds: [], newSponsorNames: ['Second'] })).sponsors)
+})
+
+test('template requests discard hidden player selections during normalization and storage', () => {
+  const template = valid({ isTemplate: true, playerIds: [ID, 'stale-hidden-player'] })
+  assert.deepEqual(normalizeSubmission(template).playerIds, [])
+  assert.deepEqual(toStoredFields(template).playerIds, [])
+  for (const mediaType of ['graphic', 'video', 'product_mockup'] as const) {
+    const ordinary = valid({ mediaType, isTemplate: false })
+    assert.deepEqual(normalizeSubmission(ordinary).playerIds, [ID])
+    assert.deepEqual(toStoredFields(ordinary).playerIds, [ID])
+  }
+})
+
+test('ordinary graphics, videos and product mockups still require players, including forged template flags', () => {
+  for (const mediaType of ['graphic', 'video', 'product_mockup'] as const) {
+    assert.equal(validateSubmission(valid({ mediaType, isTemplate: false, playerIds: [] })).playerIds, 'Add at least one player.')
+    if (mediaType !== 'graphic') assert.equal(validateSubmission(valid({ mediaType, isTemplate: true, playerIds: [] })).playerIds, 'Add at least one player.')
+  }
+})
+
 test('already-used is locked for product mockups, products and templates', () => {
   assert.equal(alreadyUsedLocked(valid({ productKind: 'neither', isTemplate: false })), false)
   assert.equal(alreadyUsedLocked(valid({ productKind: 'licensed_product', isTemplate: false })), true)

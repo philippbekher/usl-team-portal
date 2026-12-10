@@ -14,8 +14,10 @@ The feature is flag-gated and isolated so it can be removed cleanly. All new cod
 - **Files:** upload by resumable TUS to `{org}/{year}/_staging/{uuid}/{file}` as soon as they're picked, then move to `{org}/{year}/{submission_id}/{file}` on submit. A submission only exists once its files are complete.
 - **Field rules:** one module, `supabase/functions/_shared/approvals/rules.ts`, used by both the form and the server.
 - **Starting a request:** `/approvals/new` first asks New submission or Resubmission. New submission opens a blank form. Resubmission offers a searchable picker of the team's individual requests, with changes-requested/disapproved requests first. Year-end batches use their separate flow.
-- **Resubmissions:** the selected request's editable answers are copied, with USLPA Feedback shown above the form. The prior ID is linked automatically; there is no manual ID field in section 4. Original files and share links remain in the previous submission; the user adds revised artwork to the new version. Existing `?revision=CODE` email/dashboard links preselect the matching team request. Unavailable material types and players who are inactive or no longer on the team's roster require fresh choices. Players remain required for templates. Received time, deadline, status and submitter identity are newly calculated by the existing intake path. The original record is preserved.
+- **Resubmissions:** the selected request's editable answers are copied, with USLPA Feedback shown above the form. The prior ID is linked automatically; there is no manual ID field in section 4. Original files and share links remain in the previous submission; the user adds revised artwork to the new version. Existing `?revision=CODE` email/dashboard links preselect the matching team request. Unavailable material types need fresh choices; inactive/off-roster players are removed from the selection. Ordinary submissions require current players, while templates can leave players blank. Received time, deadline, status and submitter identity are newly calculated by the existing intake path. The original record is preserved.
 - **Templates:** the template question applies to Graphic only. Video and Product mockup submissions ignore a stale template flag and allow multiple sponsors. Videos retain their ordinary already-used answer unless product/giveaway rules apply. The canonical intake RPC enforces the same graphic-only rule for track and deadline calculation.
+- **Players for templates (client confirmed):** templates are approved before the team knows which players will appear, such as a future player-of-the-match graphic. The player selector and roster controls are hidden for templates, and section 4 contains only the sponsor. New template requests and revisions discard any earlier player selections, including in backend normalization/storage. Other submissions still require players. The one-sponsor limit, pre-approval track and 5-day deadline remain in place.
+- **Year-end index (client confirmed):** the instructions and downloadable CSV require exactly six columns: File name, Media type, Sponsor, Players depicted, Usage channels, Usage dates. Use one row per item. These requirements replace the original four-column default in the reference spec. Uploads remain xlsx/csv attachments for staff review; spreadsheet contents are not parsed or imported.
 - **Product mockups:** always pre-approval with a five-day response deadline, including when the product/giveaway answer is Neither or the club is Streamlined. The form displays No for already used and disables that question; the Edge Function and intake RPC discard any stale Yes value.
 - **Emails:** the submitting team receives its own receipt, without a generic team portal link. Active admins and reviewers who have staff notifications enabled receive a separate new-submission notification, with a direct `/submissions/{uuid}` review link. Year-end notifications link to the review portal's batch queue. If no staff recipient is eligible, the submission or batch records a skipped notice. Turning staff notifications back on applies to future submissions. No personal developer inbox is hardcoded or BCC'd. Team receipts and staff notifications have independent delivery claims and provider idempotency keys.
 
@@ -89,8 +91,9 @@ node --test scripts/approvals/rules.test.ts                                   # 
 node --test scripts/approvals/email.test.ts                                   # recipient restrictions; no real email
 node --test scripts/approvals/delivery.test.ts                                # active staff, separate receipts, retry safety; no real email
 node --test scripts/approvals/dashboard.test.ts                               # statuses, filters, totals, expiry and routes
-node --test scripts/approvals/revision.test.ts                                # copied answers, fresh artwork, server fields excluded, required players
+node --test scripts/approvals/revision.test.ts                                # copied answers, fresh artwork, optional template players
 node --env-file=.env.local scripts/approvals/revision-browser.mjs             # synthetic starting choice, picker, prefill, feedback, revision submit/retry, desktop/mobile
+node --env-file=.env.local scripts/approvals/year-end-browser.mjs             # synthetic six-column CSV download, instructions and Streamlined-only route, desktop/mobile
 node --env-file=.env.local scripts/approvals/dashboard-browser.mjs            # synthetic desktop/mobile dashboard checks; all APIs intercepted
 RUN_LIVE_DASHBOARD_TESTS=true node --env-file=.env.local scripts/approvals/dashboard-live.mjs # temporary isolated teams/accounts, no email calls, exact-ID cleanup
 node --env-file=.env.local scripts/approvals/navigation.mjs                  # persistent sidebar, navigation and auth; no submissions or emails
@@ -121,6 +124,16 @@ node --env-file=.env.local scripts/approvals/test-fixtures.mjs teardown       # 
 
 ## Reverting
 
+For only the optional-template-players change, revert its UI/shared-rule changes
+and deploy the former `approvals` function, then run
+`supabase/rollbacks/approvals/20261210190626_approvals_template_optional_players.down.sql`.
+It restores the requirement for future submissions without modifying existing
+templates. Its matching up migration must be applied before deploying the
+updated `approvals` function and frontend. Both directions and the real intake
+regression in `supabase/checks/approvals_template_optional_players.sql` were
+verified in isolated PostgreSQL. The deployed database regression uses a
+transaction that rolls back every fixture and sends no email.
+
 Merging or not, the code is the easy part. These steps also remove what lives on the Supabase project. Run steps 3 to 6 from a checkout that still has this feature's files (`git checkout feature/uslpa-approvals-forms`, or `main` if it's merged and not yet reverted), and do the code removal last.
 
 1. **Turn it off:** remove `VITE_FEATURE_APPROVALS` on DigitalOcean and rebuild, then run `supabase secrets set FEATURE_APPROVALS=false`.
@@ -138,7 +151,7 @@ Merging or not, the code is the easy part. These steps also remove what lives on
    ```
 5. **Fix the migration history:**
    ```bash
-   supabase migration repair --status reverted 20261109100000 20261109100100 20261109100200 20261109100300 20261109100400 20261119120000 20261119160000 20261119180000
+   supabase migration repair --status reverted 20261109100000 20261109100100 20261109100200 20261109100300 20261109100400 20261119120000 20261119160000 20261119180000 20261210190626
    ```
 6. **Remove the function and its secrets:**
    ```bash

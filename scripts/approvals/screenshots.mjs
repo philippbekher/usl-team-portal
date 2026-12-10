@@ -27,7 +27,7 @@ const PNG_BYTES = Buffer.from(
 )
 writeFileSync(join(fixtures, 'Sponsor Night Hero.png'), PNG_BYTES)
 writeFileSync(join(fixtures, 'working-file.psd'), Buffer.from('8BPS not really'))
-writeFileSync(join(fixtures, 'season-index.csv'), 'File name,Sponsor,Players,Dates\r\nhero.png,Acme,Alex,2026-03-01\r\n')
+writeFileSync(join(fixtures, 'season-index.csv'), 'File name,Media type,Sponsor,Players depicted,Usage channels,Usage dates\r\nhero.png,Graphic,Acme,Alex,Social media,2026-03-01\r\n')
 // Big enough to need more than one 6 MB chunk, so the resumable path is really exercised.
 const large = join(fixtures, 'matchday-video.mp4')
 writeFileSync(large, Buffer.alloc(14 * 1024 * 1024, 7))

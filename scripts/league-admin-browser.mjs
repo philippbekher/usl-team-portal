@@ -19,7 +19,7 @@ try {
     const page = await context.newPage(), errors = [], calls = []
     page.on('pageerror', error => errors.push(error.message))
     const flags = { team_id: null, admin: true, compensation_overview: false, image_rights_approvals: false }
-    let orgs = structuredClone(originalOrgs), fail = false, failList = false
+    let orgs = structuredClone(originalOrgs), fail = false, failList = false, welcomeEmail = 'sent'
     let records = [
       { organization_id: id(10), user_id: id(2), email: 'representative.with.a.long.address@the-example-league.test', display_name: 'Alex Representative', is_active: true, created_at: '2026-11-20T12:30:00Z', league_name: orgs[0].name, org_code: orgs[0].org_code },
       { organization_id: id(11), user_id: id(3), email: 'returning.member@example.test', display_name: null, is_active: false, created_at: '2026-10-01T14:00:00Z', league_name: orgs[1].name, org_code: orgs[1].org_code },
@@ -57,7 +57,7 @@ try {
       }
       const org = orgs.find(org => org.id === row.organization_id)
       Object.assign(row, { league_name: org.name, org_code: org.org_code })
-      return send({ representative: row, account_created: false })
+      return send({ representative: row, account_created: false, ...(input.action === 'add-league-user' ? { welcome_email: welcomeEmail } : {}) })
     })
     const row = (email, code) => page.getByRole('article', { name: `League access for ${email} · ${code}`, exact: true })
     await page.goto(`${base}/league-users`)
@@ -70,13 +70,17 @@ try {
     await add.getByLabel('Email', { exact: true }).fill('returning.member@example.test')
     await add.getByLabel('League', { exact: true }).selectOption(id(11))
     await add.getByRole('button', { name: 'Add representative', exact: true }).click()
-    await page.getByText('League access saved for returning.member@example.test. No invitation was sent.', { exact: true }).waitFor()
+    await page.getByText('League access saved for returning.member@example.test. A welcome email with sign-in instructions was sent.', { exact: true }).waitFor()
+    await page.screenshot({ path: `${out}/welcome-${width}.png`, fullPage: true })
     assert.equal(records.length, 2, 'Reactivation created a duplicate row')
     assert.equal(records[1].created_at, '2026-10-01T14:00:00Z')
     await add.getByLabel('Email', { exact: true }).fill('new.member@example.test')
+    welcomeEmail = 'failed'
     await add.getByLabel('Display name (optional)', { exact: true }).fill('New Representative')
     await add.getByRole('button', { name: 'Add representative', exact: true }).click()
     await row('new.member@example.test', 'USL1').waitFor()
+    await add.getByRole('status').filter({ hasText: 'The welcome email could not be sent.' }).waitFor()
+    await page.screenshot({ path: `${out}/email-failed-${width}.png`, fullPage: true })
     const email = records[0].email, member = row(email, 'USLS')
     await member.getByLabel('Display name', { exact: true }).fill('Renamed Representative')
     await member.getByRole('button', { name: 'Save details', exact: true }).click()

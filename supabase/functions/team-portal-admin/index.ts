@@ -3,6 +3,7 @@ import { corsHeaders, json } from '../_shared/http.ts'
 import { getPortalAccess } from '../_shared/portal-access.ts'
 import { parseAdminInput } from '../_shared/portal-admin-rules.ts'
 import { handleLeagueAdmin } from '../_shared/league-admin.ts'
+import { savePortalUser } from '../_shared/portal-user-save.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -17,7 +18,6 @@ Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
-  let createdUserId: string | undefined
   try {
     const actor = await getPortalAccess(admin, identity.user.id)
     if (!actor.admin) return json({ error: 'not_admin' }, 403)
@@ -64,35 +64,8 @@ Deno.serve(async (req) => {
       if (auditError) console.error('portal user deletion audit failed', auditError.code)
       return json({ user_id: target.user_id })
     }
-    if (input.team_id) {
-      const { data: team, error } = await admin.from('teams').select('id').eq('id', input.team_id).maybeSingle()
-      if (error) throw error
-      if (!team) return json({ error: 'invalid_team' }, 400)
-    }
-    let userId: string
-    if (input.action === 'create-user') {
-      // Accounts use the existing email-code sign-in. Creating one does not send
-      // an invitation, password or sign-in code automatically.
-      const { data, error } = await admin.auth.admin.createUser({ email: input.email, email_confirm: true })
-      if (error) {
-        if (error.code === 'email_exists' || error.code === 'user_already_exists') return json({ error: 'user_exists' }, 409)
-        console.error('portal user creation failed', error.code)
-        return json({ error: 'user_creation_failed' }, error.status === 429 ? 429 : 400)
-      }
-      if (!data.user) throw new Error('Auth did not return the created account')
-      userId = createdUserId = data.user.id
-    } else userId = input.user_id
-    const { data, error } = await admin.rpc('team_portal_admin_save_user', {
-      p_actor: identity.user.id, p_user: userId, p_team: input.team_id,
-      p_compensation: input.compensation_overview, p_approvals: input.image_rights_approvals,
-    })
-    if (error) throw error
-    return json({ user: data }, input.action === 'create-user' ? 201 : 200)
+    return await savePortalUser(admin, identity.user.id, input)
   } catch (error) {
-    if (createdUserId) {
-      const cleanup = await admin.auth.admin.deleteUser(createdUserId)
-      if (cleanup.error) console.error('disabled portal account cleanup failed', createdUserId, cleanup.error.code)
-    }
     const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
     if (code === '42501') return json({ error: 'not_admin' }, 403)
     if (code === 'P0002') return json({ error: 'user_not_found' }, 404)
